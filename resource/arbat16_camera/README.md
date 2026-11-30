@@ -1,15 +1,16 @@
 # Arbat16 Camera 1.8.0 — FiveM and RedM director resource
 
-Standalone Lua cinematic camera with an English NUI editor. The game remains visible behind the transparent interface. The NUI starts hidden and opens only through the game client. There is no website, sample world, browser simulator, browser scene storage, external asset service or build step in this resource.
+Standalone Lua cinematic camera with an English and Brazilian Portuguese NUI editor. The game remains visible behind the transparent interface. The NUI starts hidden and opens only through the game client. There is no website, sample world, browser simulator, browser scene storage, external asset service or build step in this resource.
 
 ## Install and update
 
-Extract **arbat16_camera** from `arbat16_camera-v1.8.0.zip` into your FiveM or RedM server's `resources` directory. **The same ZIP supports both games.** Game detection is automatic on the client and server; no platform setting is required. Keep the resource folder name unchanged. No framework, database, npm build or external font download is required for installation.
+Extract **arbat16_camera** from `arbat16_camera-v1.8.0.zip` into your FiveM or RedM server's `resources` directory. **The same ZIP supports both games.** Game detection is automatic on the client and server; no platform setting is required. Keep the resource folder name unchanged. ox_lib is required for locale selection; the interface follows its selected locale and includes English (`en`) and Brazilian Portuguese (`pt-br`). No framework, database, npm build or external font download is required for installation.
 
 `server.cfg` should contain:
 
 ```cfg
 add_ace group.admin arbat16_camera.use allow
+ensure ox_lib
 ensure arbat16_camera
 ```
 

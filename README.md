@@ -14,7 +14,7 @@
 
 <br>
 
-A standalone Lua director for FiveM and RedM: free flight, saved camera angles, a keyframe timeline and route recording, with film looks and composition guides on top. The English interface stays see-through over the game, so you always frame the real picture.
+A standalone Lua director for FiveM and RedM: free flight, saved camera angles, a keyframe timeline and route recording, with film looks and composition guides on top. The interface supports English and Brazilian Portuguese through ox_lib and stays see-through over the game, so you always frame the real picture.
 
 **Version 1.8.0 uses one resource for both games.** It detects GTA V or RDR3 automatically and selects the matching camera natives, weather, filters and attachment controls. No game setting or separate download is required.
 
