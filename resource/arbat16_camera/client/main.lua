@@ -1,4 +1,6 @@
 -- Arbat16 Camera: standalone FiveM / RedM editor. Timeline values are seconds.
+lib.locale()
+
 local C, N, F = FC.Core, FC.Natives.call, FC.Flight
 local game=FC.Natives.game
 local isGta=game=='gta5'
@@ -27,8 +29,21 @@ local flushWorkspace, markWorkspace, sendWorkspace
 local nativeFlightInput = type(IsRawKeyDown)=='function'
 local nativeInputTicks, lastFrameTime, diagnosticDue = 0, nil, nil
 local reportRuntime
+local lastCleanupReport
+local minRecordInterval = 1000 / 30
 local diagnosticWarning = false
 local rawPrevious, rawBlocked = {}, {}
+
+local function uiLocales()
+    local result = {}
+
+    for key, value in pairs(lib.getLocales()) do
+        local phrase = key:match('^ui%.(.+)$')
+        if phrase then result[phrase] = value end
+    end
+
+    return result
+end
 -- Cfx raw keys use Windows virtual-key codes, independent of keyboard layout.
 local rawKeys = {KeyW=0x57,KeyA=0x41,KeyS=0x53,KeyD=0x44,KeyQ=0x51,KeyE=0x45,
     Tab=0x09,Escape=0x1B,KeyF=0x46,KeyG=0x47,KeyH=0x48,
@@ -465,14 +480,21 @@ local function cleanup()
     if cam then
         local oldCam=cam;cam=nil
         local ok,rendering=pcall(N,'GET_RENDERING_CAM')
+        local previousCamHandle=previousCam
+        local previousCamExists,restoredPrevious=false,false
         if ok and rendering==oldCam then
-            local exists,previousExists=false,false
-            if previousCam and previousCam~=0 then exists,previousExists=pcall(N,'DOES_CAM_EXIST',previousCam) end
-            if exists and previousExists then
-                pcall(N,'SET_CAM_ACTIVE',previousCam,true)
-                pcall(N,'RENDER_SCRIPT_CAMS',true,false,0,true,false,0)
+            if previousCamHandle and previousCamHandle~=0 then
+                local existsOk,exists=pcall(N,'DOES_CAM_EXIST',previousCamHandle)
+                previousCamExists=existsOk and exists==true
+            end
+            if previousCamExists then
+                local activeOk=pcall(N,'SET_CAM_ACTIVE',previousCamHandle,true)
+                local renderOk=pcall(N,'RENDER_SCRIPT_CAMS',true,false,0,true,false,0)
+                restoredPrevious=activeOk and renderOk
             else pcall(N,'RENDER_SCRIPT_CAMS',false,false,0,true,false,0) end
         end
+        lastCleanupReport={camera=oldCam,rendering=ok and rendering or 'unavailable',previous=previousCamHandle,
+            previousExists=previousCamExists,restoredPrevious=restoredPrevious}
         pcall(N,'DESTROY_CAM',oldCam,true)
     end
     pcall(N,'CLEAR_FOCUS')
@@ -531,7 +553,7 @@ local function open()
     if cfg.FreezePlayer~=false and not previousFrozen then N('FREEZE_ENTITY_POSITION',player,true) end
     cameraFocus()
     rebuildPath()
-    message({type='open',game=game,scene=scene,settings=settings,camera=camera,workspace=workspacePacket(),revision=sceneRevision,stateSequence=stateSequence,
+    message({type='open',game=game,scene=scene,settings=settings,camera=camera,workspace=workspacePacket(),revision=sceneRevision,stateSequence=stateSequence,locales=uiLocales(),locale=lib.getLocaleKey(),
         capabilities={focusDistance=true,dofBlur=isGta,projectedPath=true,nativeFlightInput=nativeFlightInput}})
     sendState()
     if not freshCamera then environment(true) end
@@ -715,7 +737,7 @@ actions.record=function(data)
     recordBuffer={started=now(),frame=frame,samples={recordedSample(first,0)},
         maxDuration=math.min(300,remaining),maxSamples=math.min(9001,18002-sampleCount)}
     recording=true;playing=false
-    nextRecord=now()+math.max(1000/30,cfg.RecordInterval or 1000/30)
+    nextRecord=now()+math.max(minRecordInterval,cfg.RecordInterval or minRecordInterval)
     markWorkspace();sendState();return true
 end
 actions.settings=function(data)
@@ -942,7 +964,7 @@ RegisterNUICallback('action',function(data,cb)
     if type(data)~='table' or type(data.action)~='string' or #data.action>32 then cb({ok=false,error='Invalid action',revision=sceneRevision,stateSequence=stateSequence});return end
     if data.action=='ready' then
         uiReady=true;cb({ok=true,revision=sceneRevision,stateSequence=stateSequence})
-        if active then message({type='open',game=game,scene=scene,settings=settings,camera=camera,workspace=workspacePacket(),revision=sceneRevision,stateSequence=stateSequence,
+        if active then message({type='open',game=game,scene=scene,settings=settings,camera=camera,workspace=workspacePacket(),revision=sceneRevision,stateSequence=stateSequence,locales=uiLocales(),locale=lib.getLocaleKey(),
             capabilities={focusDistance=true,dofBlur=isGta,projectedPath=true,nativeFlightInput=nativeFlightInput}});sendState() end
         return
     end
@@ -957,6 +979,10 @@ RegisterNUICallback('action',function(data,cb)
         if not readOnlyActions[data.action] then markWorkspace();sendWorkspace() end
         cb({ok=true,revision=sceneRevision,stateSequence=stateSequence})
     end
+end)
+
+AddEventHandler('ox_lib:setLocale', function()
+    message({type='locale',locales=uiLocales(),locale=lib.getLocaleKey()})
 end)
 RegisterNetEvent('arbat16_camera:openAllowed',function(allowed,packet)
     if not requestedOpen or now()-requestedOpen>30000 then return end
@@ -1058,6 +1084,11 @@ reportRuntime=function(event)
         tostring(tick and inputAt~=0 and tick-inputAt or 'none'),held,nativeInputTicks,tostring(nativeFlightInput),tostring(lastFrameTime)))
     print(('[arbat16_camera] keyframes=%d changedPoseSegments=%d time=%.3f duration=%.3f speed=%.2f revision=%d'):format(
         #scene.frames,changedSegments,timeline,C.duration(scene),scene.speed,sceneRevision))
+    if lastCleanupReport then
+        print(('[arbat16_camera] lastCleanup camera=%s rendering=%s previous=%s previousExists=%s restoredPrevious=%s'):format(
+            tostring(lastCleanupReport.camera),tostring(lastCleanupReport.rendering),tostring(lastCleanupReport.previous),
+            tostring(lastCleanupReport.previousExists),tostring(lastCleanupReport.restoredPrevious)))
+    end
     if #scene.frames>1 and changedSegments==0 then
         print('[arbat16_camera] Keyframes share one position, rotation and FOV. Fly to a different angle before capturing the next keyframe.')
     end
@@ -1203,7 +1234,7 @@ local function tick()
         appendRecordedSample(tickTime,false)
         -- Keep the 30 Hz schedule on its original clock. At 60 FPS this samples
         -- roughly every other rendered frame rather than drifting down to 20 Hz.
-        local interval=math.max(1000/30,cfg.RecordInterval or 1000/30)
+        local interval=math.max(minRecordInterval,cfg.RecordInterval or minRecordInterval)
         nextRecord=nextRecord+math.max(1,math.floor((tickTime-nextRecord)/interval+1e-7)+1)*interval
         if tickTime-recordBuffer.started>=recordBuffer.maxDuration*1000 or #recordBuffer.samples>=recordBuffer.maxSamples-1 then
             local ok,err=finishRecording(true)

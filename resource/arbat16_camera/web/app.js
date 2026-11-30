@@ -4,6 +4,58 @@
   const M = CameraModel, D = CameraDirector, $ = id => document.getElementById(id);
   const maxSceneBytes=4*1024*1024;
   const isNui = typeof GetParentResourceName === 'function';
+  let uiLocales = {};
+  const textLocaleState=new WeakMap(),attributeLocaleState=new WeakMap();
+  const localizedAttributes=['title','aria-label','placeholder','data-help','data-info-title','data-info'];
+  function translatePhrase(value){
+    if(uiLocales[value])return uiLocales[value];
+    let match=value.match(/^Point (\d+)$/);if(match)return `${uiLocales.Point||'Point'} ${match[1]}`;
+    match=value.match(/^(\d+) selected$/);if(match){const form=Number(match[1])===1?'selected.one':'selected.other';return `${match[1]} ${uiLocales[form]||uiLocales.selected||'selected'}`;}
+    match=value.match(/^(\d+) keyframes · (.+)$/);if(match)return `${match[1]} ${uiLocales.keyframes||'keyframes'} · ${match[2]}`;
+    match=value.match(/^Select saved camera (\d+): (.+)$/);if(match)return `${uiLocales['Select saved camera']||'Select saved camera'} ${match[1]}: ${match[2]}`;
+    match=value.match(/^Recorded take saved \(([\d.]+) s\)$/);if(match)return `${uiLocales['Recorded take saved']||'Recorded take saved'} (${match[1]} s)`;
+    match=value.match(/^Keyframes copied: (\d+)$/);if(match)return `${uiLocales['Keyframes copied:']||'Keyframes copied:'} ${match[1]}`;
+    match=value.match(/^Stabilization: (.+)$/);if(match)return `${uiLocales['Stabilization:']||'Stabilization:'} ${uiLocales[match[1]]||match[1]}`;
+    match=value.match(/^(Select keyframe )(.+)$/);if(match)return `${uiLocales['Select keyframe ']||match[1]}${match[2]}`;
+    match=value.match(/^(Scene rejected: )(.*)$/);if(match)return `${uiLocales['Scene rejected:']||match[1]}${translatePhrase(match[2])}`;
+    return value;
+  }
+  function translateNode(node){
+    if(node.nodeType===Node.TEXT_NODE){
+      const value=node.nodeValue,trimmed=value.trim();
+      if(trimmed){
+        let state=textLocaleState.get(node);
+        if(!state||trimmed!==state.rendered)state={source:trimmed,rendered:trimmed};
+        const translated=translatePhrase(state.source);
+        if(translated!==trimmed)node.nodeValue=value.replace(trimmed,translated);
+        state.rendered=translated;textLocaleState.set(node,state);
+      }
+      return;
+    }
+    if(node.nodeType!==Node.ELEMENT_NODE)return;
+    for(const attr of localizedAttributes){
+      const value=node.getAttribute(attr);if(value){
+        let values=attributeLocaleState.get(node);if(!values){values={};attributeLocaleState.set(node,values);}
+        let state=values[attr];if(!state||value!==state.rendered)state={source:value,rendered:value};
+        const translated=translatePhrase(state.source);
+        if(translated!==value)node.setAttribute(attr,translated);
+        state.rendered=translated;values[attr]=state;
+      }
+    }
+    for(const child of node.childNodes)translateNode(child);
+  }
+  function setLocale(data){
+    uiLocales=data.locales&&typeof data.locales==='object'?data.locales:{};
+    document.documentElement.lang=data.locale==='pt-br'?'pt-BR':'en';
+    translateNode(document.body);
+  }
+  const localeObserver=new MutationObserver(records=>{
+    for(const record of records){
+      if(record.type==='childList')for(const node of record.addedNodes)translateNode(node);
+      else if(record.type==='attributes')translateNode(record.target);
+    }
+  });
+  localeObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:localizedAttributes});
   let game='rdr3',dofBlur=false;
   const gameName=()=>game==='gta5'?'FiveM':'RedM';
   const editor = new M.Editor();
@@ -110,7 +162,7 @@
     for(const item of D.filters){const option=document.createElement('option');option.value=item.id;option.textContent=item.label;$('look-filter').append(option);}
     document.querySelectorAll('[data-dof-blur]').forEach(element=>element.hidden=!dofBlur);
     $('dof-hint').textContent=dofBlur?'Enable depth of field, then set the distance to your subject.':'Adjust the camera focus distance in metres.';
-    document.querySelector('[data-info-title="Lens"]').dataset.info='A lower field of view zooms in; a higher value shows more of the scene. Drag the slider or type a number. '+(dofBlur?'Roll tilts the camera. Enable Depth of field for blur, set Focus Distance to your subject in metres and adjust Blur Strength.':'Roll tilts the camera and Focus Distance sets the focus in metres.');
+    $('lens-info').dataset.info='A lower field of view zooms in; a higher value shows more of the scene. Drag the slider or type a number. '+(dofBlur?'Roll tilts the camera. Enable Depth of field for blur, set Focus Distance to your subject in metres and adjust Blur Strength.':'Roll tilts the camera and Focus Distance sets the focus in metres.');
   }
   function toast(message,level='info') { const item=document.createElement('div'); item.className='toast '+(level==='error'?'error':''); item.textContent=String(message); $('toasts').append(item); setTimeout(()=>item.remove(),4200); if(level==='error'&&$('modal').open){let feedback=$('modal-body').querySelector('.dialog-feedback');if(!feedback){feedback=document.createElement('p');feedback.className='dialog-feedback';feedback.setAttribute('role','alert');$('modal-body').append(feedback);}feedback.textContent=String(message);} }
   function send(action,payload={}) {
@@ -690,6 +742,7 @@
       if(d.type==='close'||d.type==='reset'){hideEditor();return;}
       if(d.type==='config'&&!state.open){configurePlatform(d);return;}
       if(d.type==='open'){
+        setLocale(d);
         // Validate before displaying anything: startup and malformed messages
         // always leave a completely transparent, hidden NUI.
         configurePlatform(d);
@@ -713,6 +766,7 @@
         $('save-status').textContent='Scene loaded in camera';
         render();$('editor').hidden=false;$('viewport').focus({preventScroll:true});return;
       }
+      if(d.type==='locale'){setLocale(d);return;}
       if(!state.open)return;
       if(d.type==='toggleClean'){clean();return;}
       if(d.type==='help'){showHelp();return;}
@@ -762,7 +816,7 @@
       }
       if(d.type==='gizmos')drawGizmos(d);
     }catch(error){
-      if(d.type==='open'){hideEditor();send('close');}
+      if(d.type==='open'){console.error('[arbat16_camera] Failed to open NUI:',error);hideEditor();send('close');}
       else toast('Scene rejected: '+error.message,'error');
     }
   });
